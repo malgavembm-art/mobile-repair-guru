@@ -28,6 +28,7 @@ import {
 } from './data/componentsData'
 import ComponentVisual from './components/ComponentVisual'
 import { JobCardTracker, HeatGuideSection, RepairQuiz } from './components/ShopAndQuiz'
+import PinoutsAndBrands from './components/PinoutsAndBrands'
 
 function speakHindi(text) {
   if (typeof window === 'undefined') return
@@ -160,6 +161,7 @@ export default function App() {
   const [voiceInput, setVoiceInput] = useState('')
   const [voiceReply, setVoiceReply] = useState('माइक बटन दबाएँ और हिंदी में कोई भी रिपेयरिंग सवाल पूछें। मैं बोलकर जवाब दूँगा!')
   const [toolSubTab, setToolSubTab] = useState('calc')
+  const [diagSubTab, setDiagSubTab] = useState('flow')
   const [showSavedOnly, setShowSavedOnly] = useState(false)
   const [bookmarks, setBookmarks] = useState(() => {
     try {
@@ -365,6 +367,13 @@ export default function App() {
                 <h3>जॉब कार्ड ट्रैकर</h3>
                 <p>कस्टमर रिकॉर्ड, मॉडल, कीमत और स्टेटस सेव करें।</p>
               </button>
+              <button className="module-card" onClick={() => { setDiagSubTab('pinouts'); setTab('diagrams') }}>
+                <div className="module-icon" style={{ background: 'rgba(167,139,250,0.14)', color: '#a78bfa' }}>
+                  <Cpu size={20} />
+                </div>
+                <h3>Tecno / Itel पिनआउट</h3>
+                <p>IC पिनआउट, SMD फुटप्रिंट और इंडिया ब्रांड गाइड।</p>
+              </button>
               <button className="module-card" onClick={() => { setToolSubTab('quiz'); setTab('tools') }}>
                 <div className="module-icon" style={{ background: 'rgba(52,211,153,0.14)', color: '#34d399' }}>
                   <Trophy size={20} />
@@ -446,6 +455,19 @@ export default function App() {
 
         {tab === 'diagrams' && (
           <>
+            <div className="pills-row" style={{ marginBottom: 8 }}>
+              <button className={`pill ${diagSubTab === 'flow' ? 'active' : ''}`} onClick={() => setDiagSubTab('flow')}>
+                सर्किट डायग्राम (6)
+              </button>
+              <button className={`pill ${diagSubTab === 'pinouts' ? 'active' : ''}`} onClick={() => setDiagSubTab('pinouts')}>
+                पिनआउट • SMD • ब्रांड
+              </button>
+            </div>
+
+            {diagSubTab === 'pinouts' ? (
+              <PinoutsAndBrands onSpeak={speakHindi} />
+            ) : (
+            <>
             <div className="pills-row">
               {[
                 ['power', 'पावर सर्किट'],
@@ -553,6 +575,8 @@ export default function App() {
                 </div>
               )}
             </div>
+            </>
+            )}
           </>
         )}
 
