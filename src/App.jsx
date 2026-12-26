@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Cpu,
   Search,
@@ -24,7 +24,12 @@ import {
 } from './data/componentsData'
 
 function speakHindi(text) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+  if (typeof window === 'undefined') return
+  if (window.AndroidVoice && typeof window.AndroidVoice.speak === 'function') {
+    window.AndroidVoice.speak(text)
+    return
+  }
+  if (!('speechSynthesis' in window)) return
   window.speechSynthesis.cancel()
   const utter = new SpeechSynthesisUtterance(text)
   utter.lang = 'hi-IN'
@@ -101,6 +106,25 @@ export default function App() {
   const [voiceReply, setVoiceReply] = useState('माइक बटन दबाएँ और हिंदी में कोई भी रिपेयरिंग सवाल पूछें। मैं बोलकर जवाब दूँगा!')
   const recognitionRef = useRef(null)
 
+  useEffect(() => {
+    window.onAndroidVoiceResult = (transcript) => {
+      setVoiceListening(false)
+      setVoiceInput(transcript)
+      const reply = answerRepairQuestion(transcript)
+      setVoiceReply(reply)
+      setTab('voice')
+      speakHindi(reply)
+    }
+    window.onAndroidVoiceError = (msg) => {
+      setVoiceListening(false)
+      setVoiceReply(msg || 'आवाज़ साफ़ नहीं सुनी गई। कृपया फिर से बोलें।')
+    }
+    return () => {
+      delete window.onAndroidVoiceResult
+      delete window.onAndroidVoiceError
+    }
+  }, [])
+
   const filteredComponents = useMemo(() => {
     return COMPONENTS_DATA.filter((item) => {
       const matchCat = category === 'सभी' || item.category === category
@@ -116,6 +140,11 @@ export default function App() {
   }, [category, search])
 
   const handleVoiceToggle = () => {
+    if (window.AndroidVoice && typeof window.AndroidVoice.listen === 'function') {
+      setVoiceListening(true)
+      window.AndroidVoice.listen()
+      return
+    }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognition) {
       const msg = 'आपके ब्राउज़र में लाइव माइक सपोर्ट उपलब्ध नहीं है। कृपया नीचे अपना सवाल लिखकर "जवाब सुनें" दबाएँ।'
