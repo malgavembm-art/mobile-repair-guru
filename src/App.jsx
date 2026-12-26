@@ -29,6 +29,7 @@ import {
 import ComponentVisual from './components/ComponentVisual'
 import { JobCardTracker, HeatGuideSection, RepairQuiz } from './components/ShopAndQuiz'
 import PinoutsAndBrands from './components/PinoutsAndBrands'
+import AiScanner from './components/AiScanner'
 
 function speakHindi(text) {
   if (typeof window === 'undefined') return
@@ -162,6 +163,7 @@ export default function App() {
   const [voiceReply, setVoiceReply] = useState('माइक बटन दबाएँ और हिंदी में कोई भी रिपेयरिंग सवाल पूछें। मैं बोलकर जवाब दूँगा!')
   const [toolSubTab, setToolSubTab] = useState('calc')
   const [diagSubTab, setDiagSubTab] = useState('flow')
+  const [voiceSubTab, setVoiceSubTab] = useState('offline')
   const [showSavedOnly, setShowSavedOnly] = useState(false)
   const [bookmarks, setBookmarks] = useState(() => {
     try {
@@ -656,6 +658,19 @@ export default function App() {
 
         {tab === 'voice' && (
           <>
+            <div className="pills-row" style={{ marginBottom: 10 }}>
+              <button className={`pill ${voiceSubTab === 'offline' ? 'active' : ''}`} onClick={() => setVoiceSubTab('offline')}>
+                ऑफलाइन वॉइस असिस्टेंट
+              </button>
+              <button className={`pill ${voiceSubTab === 'ai' ? 'active' : ''}`} onClick={() => setVoiceSubTab('ai')}>
+                AI कैमरा स्कैनर
+              </button>
+            </div>
+
+            {voiceSubTab === 'ai' ? (
+              <AiScanner onSpeak={speakHindi} />
+            ) : (
+            <>
             <div className="voice-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15 }}>
                 <Mic size={18} color="#38bdf8" /> ऑफलाइन हिंदी वॉइस असिस्टेंट
@@ -709,6 +724,8 @@ export default function App() {
                 </button>
               ))}
             </div>
+            </>
+            )}
           </>
         )}
       </main>
