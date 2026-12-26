@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">मोबाइल रिपेयर गुरु</string>
-    <string name="title_activity_main">मोबाइल रिपेयर गुरु</string>
+    <string name="app_name">रिपेयर गुरु - मालगावे</string>
+    <string name="title_activity_main">रिपेयर गुरु - मालगावे</string>
     <string name="package_name">com.mobilerepair.guru</string>
     <string name="custom_url_scheme">com.mobilerepair.guru</string>
 </resources>

@@ -14,7 +14,11 @@ import {
   CheckCircle2,
   Zap,
   ShieldCheck,
-  Calculator
+  Calculator,
+  Bookmark,
+  ClipboardList,
+  Trophy,
+  Flame
 } from 'lucide-react'
 import {
   CATEGORIES,
@@ -23,6 +27,7 @@ import {
   FAULT_SOLUTIONS
 } from './data/componentsData'
 import ComponentVisual from './components/ComponentVisual'
+import { JobCardTracker, HeatGuideSection, RepairQuiz } from './components/ShopAndQuiz'
 
 function speakHindi(text) {
   if (typeof window === 'undefined') return
@@ -105,7 +110,26 @@ export default function App() {
   const [voiceListening, setVoiceListening] = useState(false)
   const [voiceInput, setVoiceInput] = useState('')
   const [voiceReply, setVoiceReply] = useState('माइक बटन दबाएँ और हिंदी में कोई भी रिपेयरिंग सवाल पूछें। मैं बोलकर जवाब दूँगा!')
+  const [toolSubTab, setToolSubTab] = useState('calc')
+  const [showSavedOnly, setShowSavedOnly] = useState(false)
+  const [bookmarks, setBookmarks] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('mrg_bookmarks_v1') || '[]')
+    } catch {
+      return []
+    }
+  })
   const recognitionRef = useRef(null)
+
+  const toggleBookmark = (id) => {
+    setBookmarks((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      try {
+        localStorage.setItem('mrg_bookmarks_v1', JSON.stringify(next))
+      } catch {}
+      return next
+    })
+  }
 
   useEffect(() => {
     window.onAndroidVoiceResult = (transcript) => {
@@ -129,6 +153,7 @@ export default function App() {
   const filteredComponents = useMemo(() => {
     return COMPONENTS_DATA.filter((item) => {
       const matchCat = category === 'सभी' || item.category === category
+      const matchSaved = !showSavedOnly || bookmarks.includes(item.id)
       const q = search.trim().toLowerCase()
       const matchSearch =
         !q ||
@@ -136,9 +161,9 @@ export default function App() {
         item.code.toLowerCase().includes(q) ||
         item.shortDesc.toLowerCase().includes(q) ||
         item.symptoms.toLowerCase().includes(q)
-      return matchCat && matchSearch
+      return matchCat && matchSaved && matchSearch
     })
-  }, [category, search])
+  }, [category, search, showSavedOnly, bookmarks])
 
   const handleVoiceToggle = () => {
     if (window.AndroidVoice && typeof window.AndroidVoice.listen === 'function') {
@@ -204,8 +229,8 @@ export default function App() {
             <Cpu size={22} />
           </div>
           <div>
-            <div className="brand-title">मोबाइल रिपेयर गुरु</div>
-            <div className="brand-subtitle">बेसिक से चिप-लेवल (ऑफलाइन हिंदी)</div>
+            <div className="brand-title">मोबाइल रिपेयर गुरु — मालगावे</div>
+            <div className="brand-subtitle">बेसिक से चिप-लेवल • ऑफलाइन हिंदी</div>
           </div>
         </div>
         <button
@@ -242,12 +267,12 @@ export default function App() {
                   <div className="stat-label">कंपोनेंट्स</div>
                 </div>
                 <div className="stat-pill">
-                  <div className="stat-num">3</div>
+                  <div className="stat-num">6</div>
                   <div className="stat-label">सर्किट फ्लो</div>
                 </div>
                 <div className="stat-pill">
-                  <div className="stat-num">हिंदी</div>
-                  <div className="stat-label">वॉइस गाइड</div>
+                  <div className="stat-num">10</div>
+                  <div className="stat-label">फॉल्ट गाइड</div>
                 </div>
               </div>
             </div>
@@ -284,6 +309,20 @@ export default function App() {
                 <h3>वॉइस असिस्टेंट</h3>
                 <p>हिंदी में सवाल पूछें और सीधे बोलकर समाधान सुनें।</p>
               </button>
+              <button className="module-card" onClick={() => { setToolSubTab('jobs'); setTab('tools') }}>
+                <div className="module-icon" style={{ background: 'rgba(56,189,248,0.14)', color: '#38bdf8' }}>
+                  <ClipboardList size={20} />
+                </div>
+                <h3>जॉब कार्ड ट्रैकर</h3>
+                <p>कस्टमर रिकॉर्ड, मॉडल, कीमत और स्टेटस सेव करें।</p>
+              </button>
+              <button className="module-card" onClick={() => { setToolSubTab('quiz'); setTab('tools') }}>
+                <div className="module-icon" style={{ background: 'rgba(52,211,153,0.14)', color: '#34d399' }}>
+                  <Trophy size={20} />
+                </div>
+                <h3>प्रैक्टिस क्विज़</h3>
+                <p>कंपोनेंट पहचान और रिपेयरिंग टेस्ट खेलकर सीखें।</p>
+              </button>
             </div>
 
             <div className="section-title">
@@ -299,6 +338,9 @@ export default function App() {
                 </ul>
               </div>
             ))}
+            <div style={{ textAlign: 'center', fontSize: 12, color: '#64748b', marginTop: 14 }}>
+              निर्माता / ओनर: <strong style={{ color: '#38bdf8' }}>मालगावे (Malgave)</strong>
+            </div>
           </>
         )}
 
@@ -315,6 +357,12 @@ export default function App() {
             </div>
 
             <div className="pills-row">
+              <button
+                className={`pill ${showSavedOnly ? 'active' : ''}`}
+                onClick={() => setShowSavedOnly((v) => !v)}
+              >
+                ★ सेव ({bookmarks.length})
+              </button>
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat}
@@ -350,33 +398,25 @@ export default function App() {
         {tab === 'diagrams' && (
           <>
             <div className="pills-row">
-              <button
-                className={`pill ${activeFlow === 'power' ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveFlow('power')
-                  setSelectedNode(CIRCUIT_FLOWS.power.nodes[0])
-                }}
-              >
-                पावर सर्किट
-              </button>
-              <button
-                className={`pill ${activeFlow === 'charging' ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveFlow('charging')
-                  setSelectedNode(CIRCUIT_FLOWS.charging.nodes[0])
-                }}
-              >
-                चार्जिंग सर्किट
-              </button>
-              <button
-                className={`pill ${activeFlow === 'backlight' ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveFlow('backlight')
-                  setSelectedNode(CIRCUIT_FLOWS.backlight.nodes[0])
-                }}
-              >
-                बैकलाइट सर्किट
-              </button>
+              {[
+                ['power', 'पावर सर्किट'],
+                ['charging', 'चार्जिंग'],
+                ['backlight', 'बैकलाइट'],
+                ['audio', 'ऑडियो / माइक'],
+                ['network', 'नेटवर्क / RF'],
+                ['camera', 'कैमरा']
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  className={`pill ${activeFlow === key ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveFlow(key)
+                    setSelectedNode(CIRCUIT_FLOWS[key].nodes[0])
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
             <div className="tool-card">
@@ -469,60 +509,75 @@ export default function App() {
 
         {tab === 'tools' && (
           <>
-            <div className="tool-card">
-              <div className="section-title" style={{ marginTop: 0 }}>
-                <Calculator size={16} color="#38bdf8" /> SMD रजिस्टर कोड कैलकुलेटर
-              </div>
-              <p style={{ fontSize: 12.5, color: '#94a3b8' }}>
-                उदाहरण: 472, 103, 1002 या 4R7 लिखकर सही वैल्यू जानें।
-              </p>
-              <div className="input-row">
-                <input
-                  className="input-field"
-                  value={smdInput}
-                  onChange={(e) => setSmdInput(e.target.value)}
-                  placeholder="जैसे 472"
-                />
-              </div>
-              <div className="result-banner">मान: {smdResult}</div>
+            <div className="pills-row">
+              <button className={`pill ${toolSubTab === 'calc' ? 'active' : ''}`} onClick={() => setToolSubTab('calc')}>कैलकुलेटर व फॉल्ट</button>
+              <button className={`pill ${toolSubTab === 'heat' ? 'active' : ''}`} onClick={() => setToolSubTab('heat')}>हीट गाइड</button>
+              <button className={`pill ${toolSubTab === 'jobs' ? 'active' : ''}`} onClick={() => setToolSubTab('jobs')}>जॉब कार्ड</button>
+              <button className={`pill ${toolSubTab === 'quiz' ? 'active' : ''}`} onClick={() => setToolSubTab('quiz')}>क्विज़</button>
             </div>
 
-            <div className="tool-card">
-              <div className="section-title" style={{ marginTop: 0 }}>
-                <Zap size={16} color="#34d399" /> Ohm's Law (करंट कैलकुलेटर)
-              </div>
-              <div className="input-row">
-                <input
-                  className="input-field"
-                  type="number"
-                  value={voltage}
-                  onChange={(e) => setVoltage(e.target.value)}
-                  placeholder="वोल्टेज (V)"
-                />
-                <input
-                  className="input-field"
-                  type="number"
-                  value={resistance}
-                  onChange={(e) => setResistance(e.target.value)}
-                  placeholder="रेजिस्टेंस (Ω)"
-                />
-              </div>
-              <div className="result-banner">करंट: {currentMa} mA</div>
-            </div>
+            {toolSubTab === 'jobs' && <JobCardTracker />}
+            {toolSubTab === 'heat' && <HeatGuideSection />}
+            {toolSubTab === 'quiz' && <RepairQuiz />}
 
-            <div className="section-title">
-              <AlertTriangle size={16} color="#fbbf24" /> सभी फॉल्ट सॉल्यूशन गाइड
-            </div>
-            {FAULT_SOLUTIONS.map((fault) => (
-              <div className="tool-card" key={fault.id}>
-                <h3 style={{ fontSize: 14, marginBottom: 8 }}>{fault.title}</h3>
-                <ul style={{ paddingLeft: 18, fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.65 }}>
-                  {fault.steps.map((s, i) => (
-                    <li key={i}>{s}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            {toolSubTab === 'calc' && (
+              <>
+                <div className="tool-card">
+                  <div className="section-title" style={{ marginTop: 0 }}>
+                    <Calculator size={16} color="#38bdf8" /> SMD रजिस्टर कोड कैलकुलेटर
+                  </div>
+                  <p style={{ fontSize: 12.5, color: '#94a3b8' }}>
+                    उदाहरण: 472, 103, 1002 या 4R7 लिखकर सही वैल्यू जानें।
+                  </p>
+                  <div className="input-row">
+                    <input
+                      className="input-field"
+                      value={smdInput}
+                      onChange={(e) => setSmdInput(e.target.value)}
+                      placeholder="जैसे 472"
+                    />
+                  </div>
+                  <div className="result-banner">मान: {smdResult}</div>
+                </div>
+
+                <div className="tool-card">
+                  <div className="section-title" style={{ marginTop: 0 }}>
+                    <Zap size={16} color="#34d399" /> Ohm's Law (करंट कैलकुलेटर)
+                  </div>
+                  <div className="input-row">
+                    <input
+                      className="input-field"
+                      type="number"
+                      value={voltage}
+                      onChange={(e) => setVoltage(e.target.value)}
+                      placeholder="वोल्टेज (V)"
+                    />
+                    <input
+                      className="input-field"
+                      type="number"
+                      value={resistance}
+                      onChange={(e) => setResistance(e.target.value)}
+                      placeholder="रेजिस्टेंस (Ω)"
+                    />
+                  </div>
+                  <div className="result-banner">करंट: {currentMa} mA</div>
+                </div>
+
+                <div className="section-title">
+                  <AlertTriangle size={16} color="#fbbf24" /> सभी फॉल्ट सॉल्यूशन गाइड ({FAULT_SOLUTIONS.length})
+                </div>
+                {FAULT_SOLUTIONS.map((fault) => (
+                  <div className="tool-card" key={fault.id}>
+                    <h3 style={{ fontSize: 14, marginBottom: 8 }}>{fault.title}</h3>
+                    <ul style={{ paddingLeft: 18, fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.65 }}>
+                      {fault.steps.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </>
+            )}
           </>
         )}
 
@@ -595,9 +650,19 @@ export default function App() {
                 </div>
                 <h2 style={{ fontSize: 18 }}>{selectedComp.name}</h2>
               </div>
-              <button className="close-btn" onClick={() => setSelectedComp(null)}>
-                <X size={18} />
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  className="close-btn"
+                  onClick={() => toggleBookmark(selectedComp.id)}
+                  title="बुकमार्क करें"
+                  style={{ color: bookmarks.includes(selectedComp.id) ? '#fbbf24' : '#e2e8f0' }}
+                >
+                  <Bookmark size={18} fill={bookmarks.includes(selectedComp.id) ? '#fbbf24' : 'none'} />
+                </button>
+                <button className="close-btn" onClick={() => setSelectedComp(null)}>
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             <div style={{ marginBottom: 14 }}>
