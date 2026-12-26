@@ -31,15 +31,27 @@ import { JobCardTracker, HeatGuideSection, RepairQuiz } from './components/ShopA
 import PinoutsAndBrands from './components/PinoutsAndBrands'
 import AiScanner from './components/AiScanner'
 
+function cleanTextForSpeech(text) {
+  if (!text) return ''
+  return String(text)
+    .replace(/[*_`~#]+/g, ' ')
+    .replace(/^\s*[-•–—]\s+/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function speakHindi(text) {
   if (typeof window === 'undefined') return
+  const clean = cleanTextForSpeech(text)
+  if (!clean) return
   if (window.AndroidVoice && typeof window.AndroidVoice.speak === 'function') {
-    window.AndroidVoice.speak(text)
+    window.AndroidVoice.speak(clean)
     return
   }
   if (!('speechSynthesis' in window)) return
   window.speechSynthesis.cancel()
-  const utter = new SpeechSynthesisUtterance(text)
+  const utter = new SpeechSynthesisUtterance(clean)
   utter.lang = 'hi-IN'
   utter.rate = 0.96
   window.speechSynthesis.speak(utter)
@@ -71,7 +83,7 @@ async function askGeminiText(query) {
           {
             parts: [
               {
-                text: `आप एक अनुभवी मोबाइल रिपेयरिंग टेक्नीशियन हैं। इस सवाल का छोटा, साफ़ और व्यावहारिक जवाब आसान हिंदी में (अधिकतम 4-5 पॉइंट्स में) दें। अगर वॉइस से शब्द थोड़ा गलत लिखा हो तो सही मतलब समझकर जवाब दें।\n\nसवाल: ${query}`
+                text: `आप एक अनुभवी मोबाइल रिपेयरिंग टेक्नीशियन हैं। इस सवाल का छोटा, साफ़ और व्यावहारिक जवाब आसान हिंदी में (अधिकतम 4-5 पॉइंट्स में) दें। स्टार (*), हैश (#), या कोई भी मार्कडाउन सिंबल बिल्कुल इस्तेमाल न करें — सिर्फ़ साफ़ टेक्स्ट और 1), 2), 3) लिखें। अगर वॉइस से शब्द थोड़ा गलत लिखा हो तो सही मतलब समझकर जवाब दें।\n\nसवाल: ${query}`
               }
             ]
           }
@@ -81,7 +93,8 @@ async function askGeminiText(query) {
   )
   if (!res.ok) return null
   const data = await res.json()
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null
+  return raw ? raw.replace(/[*_`#]+/g, '').trim() : null
 }
 
 function getOfflineRepairAnswer(query) {

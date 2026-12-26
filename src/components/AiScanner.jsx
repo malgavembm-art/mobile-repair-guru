@@ -1,9 +1,28 @@
 import React, { useState } from 'react'
-import { Camera, KeyRound, Volume2, Sparkles, AlertCircle, Trash2 } from 'lucide-react'
+import { Camera, KeyRound, Volume2, Sparkles, AlertCircle, Trash2, Crosshair } from 'lucide-react'
 
 const API_KEY_STORAGE = 'mrg_gemini_api_key_v1'
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
 const MAX_IMAGE_DIM = 1280
 const JPEG_QUALITY = 0.82
+
+const BOX_COLORS = [
+  '#38bdf8',
+  '#34d399',
+  '#fbbf24',
+  '#f472b6',
+  '#a78bfa',
+  '#fb923c',
+  '#22d3ee',
+  '#f87171',
+  '#a3e635',
+  '#e879f9'
+]
+
+function stripMarkdown(text) {
+  if (!text) return ''
+  return String(text).replace(/[*_`#]+/g, '').trim()
+}
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
@@ -62,7 +81,10 @@ export default function AiScanner({ onSpeak }) {
   const [imageMime, setImageMime] = useState('image/jpeg')
   const [prompt, setPrompt] = useState('इस मोबाइल मदरबोर्ड / कंपोनेंट की पहचान करें और संभावित फॉल्ट व टेस्टिंग तरीका आसान हिंदी में बताएँ।')
   const [loading, setLoading] = useState(false)
+  const [mappingLoading, setMappingLoading] = useState(false)
   const [result, setResult] = useState('')
+  const [sections, setSections] = useState([])
+  const [selectedIdx, setSelectedIdx] = useState(null)
   const [error, setError] = useState('')
 
   const saveKey = () => {
@@ -87,6 +109,8 @@ export default function AiScanner({ onSpeak }) {
     const file = e.target.files?.[0]
     if (!file) return
     setResult('')
+    setSections([])
+    setSelectedIdx(null)
     setError('')
     try {
       const { dataUrl, base64, mimeType } = await compressImage(file)
@@ -100,21 +124,26 @@ export default function AiScanner({ onSpeak }) {
     }
   }
 
-  const analyzeImage = async () => {
+  const validateReady = () => {
     if (!keySaved || !apiKey.trim()) {
       setError('कृपया पहले ऊपर अपनी Google Gemini API Key डालकर सेव करें।')
-      return
+      return false
     }
     if (!imageBase64) {
-      setError('कृपया पहले कैमरे से फोटो खींचें या गैलरी से बोर्ड/कंपोनेंट की तस्वीर चुनें।')
-      return
+      setError('कृपया पहले कैमरे से फोटो खींचें या गैलरी से मदरबोर्ड की तस्वीर चुनें।')
+      return false
     }
+    return true
+  }
+
+  const analyzeImage = async () => {
+    if (!validateReady()) return
     setLoading(true)
     setError('')
     setResult('')
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`
-      const res = await fetch(url, {
+      const fullPrompt = `${prompt}\n\nध्यान दें: स्टार (*), हैश (#) या कोई भी मार्कडाउन सिंबल बिल्कुल इस्तेमाल न करें। सिर्फ़ साफ़ हिंदी में 1), 2), 3) लिखकर जवाब दें।`
+      const res = await fetch(GEMINI_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -124,7 +153,7 @@ export default function AiScanner({ onSpeak }) {
           contents: [
             {
               parts: [
-                { text: prompt },
+                { text: fullPrompt },
                 { inline_data: { mime_type: imageMime, data: imageBase64 } }
               ]
             }
@@ -136,16 +165,97 @@ export default function AiScanner({ onSpeak }) {
         throw new Error(errData?.error?.message || `HTTP ${res.status} — API Key या इंटरनेट कनेक्शन जाँचें।`)
       }
       const data = await res.json()
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
-      if (!text) throw new Error('AI से कोई जवाब नहीं मिला। कृपया साफ़ फोटो लेकर दोबारा कोशिश करें।')
-      setResult(text)
-      onSpeak(text.slice(0, 500))
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text
+      if (!rawText) throw new Error('AI से कोई जवाब नहीं मिला। कृपया साफ़ फोटो लेकर दोबारा कोशिश करें।')
+      const cleanText = stripMarkdown(rawText)
+      setResult(cleanText)
+      onSpeak(cleanText.slice(0, 500))
     } catch (err) {
       setError(err?.message || 'इंटरनेट या API Key की समस्या है। ऑफलाइन मोड पहले की तरह काम कर रहा है।')
     } finally {
       setLoading(false)
     }
   }
+
+  const mapMotherboardSections = async () => {
+    if (!validateReady()) return
+    setMappingLoading(true)
+    setError('')
+    setSections([])
+    setSelectedIdx(null)
+    try {
+      const mapPrompt = `You are a mobile motherboard repair expert. Identify all clearly visible motherboard sections, major ICs, and connectors in this photo (e.g. CPU/SoC, PMIC/Power IC, eMMC/UFS Storage, Charging IC, RF/Network Section, Display Connector, Battery Connector, Camera Connector, Audio IC, SIM Slot, USB Port, Shield Cans).
+Return ONLY valid JSON with this exact format:
+{
+  "sections": [
+    {
+      "name": "Short name in Hindi (e.g. पावर IC / PMIC)",
+      "note": "One short line in Hindi explaining function and how to test (no markdown symbols)",
+      "box_2d": [ymin, xmin, ymax, xmax]
+    }
+  ]
+}
+Coordinates in box_2d must be integers normalized between 0 and 1000 relative to the image height and width. Return at most 10 most clearly visible sections. If no motherboard parts are visible, return {"sections": []}.`
+
+      const res = await fetch(GEMINI_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim()
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: mapPrompt },
+                { inline_data: { mime_type: imageMime, data: imageBase64 } }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json'
+          }
+        })
+      })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData?.error?.message || `HTTP ${res.status} — API Key या इंटरनेट कनेक्शन जाँचें।`)
+      }
+      const data = await res.json()
+      const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+      const parsed = JSON.parse(rawJson.replace(/```json|```/g, '').trim())
+      const valid = (parsed?.sections || []).filter((s) => {
+        if (!s || !Array.isArray(s.box_2d) || s.box_2d.length !== 4) return false
+        const [ymin, xmin, ymax, xmax] = s.box_2d.map(Number)
+        return (
+          Number.isFinite(ymin) &&
+          Number.isFinite(xmin) &&
+          Number.isFinite(ymax) &&
+          Number.isFinite(xmax) &&
+          ymax > ymin &&
+          xmax > xmin
+        )
+      }).map((s) => ({
+        name: stripMarkdown(s.name || 'सेक्शन'),
+        note: stripMarkdown(s.note || ''),
+        box_2d: s.box_2d.map((n) => Math.max(0, Math.min(1000, Number(n))))
+      }))
+
+      if (valid.length === 0) {
+        setError('इस फोटो में मदरबोर्ड के साफ़ सेक्शन नहीं मिल पाए। कृपया अच्छी रोशनी में पूरे बोर्ड की सीधी फोटो लें।')
+        return
+      }
+      setSections(valid)
+      setSelectedIdx(0)
+      onSpeak(`मदरबोर्ड पर ${valid.length} सेक्शन मार्क कर दिए गए हैं। किसी भी नंबर या नाम पर टैप करके पूरी जानकारी सुनें।`)
+    } catch (err) {
+      setError(err?.message || 'सेक्शन मैपिंग में दिक्कत आई। कृपया साफ़ फोटो लेकर दोबारा कोशिश करें।')
+    } finally {
+      setMappingLoading(false)
+    }
+  }
+
+  const busy = loading || mappingLoading
 
   return (
     <div>
@@ -154,7 +264,7 @@ export default function AiScanner({ onSpeak }) {
           <Sparkles size={16} color="#a78bfa" /> AI कैमरा स्कैनर (वैकल्पिक ऑनलाइन मोड)
         </div>
         <p style={{ fontSize: 12.5, color: '#94a3b8', lineHeight: 1.55 }}>
-          कैमरे से मदरबोर्ड या IC की साफ़ फोटो खींचकर पूछें — AI इंटरनेट से कंपोनेंट पहचानकर हिंदी में बताएगा। आपकी API Key सिर्फ़ आपके फोन में सेव रहती है।
+          कैमरे से मदरबोर्ड या IC की साफ़ फोटो खींचकर पूछें — AI कंपोनेंट पहचानकर हिंदी में बताएगा और पूरे बोर्ड पर सेक्शन मार्क भी करेगा। आपकी API Key सिर्फ़ आपके फोन में सेव रहती है।
         </p>
       </div>
 
@@ -203,8 +313,67 @@ export default function AiScanner({ onSpeak }) {
         </label>
 
         {imagePreview && (
-          <div style={{ marginTop: 12, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border-strong)' }}>
-            <img src={imagePreview} alt="चयनित बोर्ड फोटो" style={{ width: '100%', maxHeight: 220, objectFit: 'cover', display: 'block' }} />
+          <div
+            style={{
+              marginTop: 12,
+              position: 'relative',
+              borderRadius: 12,
+              overflow: 'hidden',
+              border: '1px solid var(--border-strong)',
+              background: '#020617'
+            }}
+          >
+            <img
+              src={imagePreview}
+              alt="चयनित बोर्ड फोटो"
+              style={{ width: '100%', height: 'auto', display: 'block' }}
+            />
+            {sections.map((sec, idx) => {
+              const [ymin, xmin, ymax, xmax] = sec.box_2d
+              const color = BOX_COLORS[idx % BOX_COLORS.length]
+              const isActive = selectedIdx === idx
+              return (
+                <button
+                  key={`${sec.name}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    setSelectedIdx(idx)
+                    onSpeak(`${idx + 1}. ${sec.name}. ${sec.note}`)
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: `${ymin / 10}%`,
+                    left: `${xmin / 10}%`,
+                    width: `${(xmax - xmin) / 10}%`,
+                    height: `${(ymax - ymin) / 10}%`,
+                    border: `${isActive ? 3 : 2}px solid ${color}`,
+                    background: isActive ? `${color}33` : `${color}18`,
+                    borderRadius: 6,
+                    padding: 0,
+                    cursor: 'pointer',
+                    boxShadow: isActive ? `0 0 12px ${color}` : 'none'
+                  }}
+                  title={sec.name}
+                >
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -10,
+                      left: -2,
+                      background: color,
+                      color: '#020617',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      padding: '1px 5px',
+                      borderRadius: 99,
+                      lineHeight: 1.3
+                    }}
+                  >
+                    {idx + 1}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         )}
 
@@ -217,15 +386,27 @@ export default function AiScanner({ onSpeak }) {
           placeholder="फोटो के बारे में क्या जानना चाहते हैं?"
         />
 
-        <button
-          type="button"
-          className="speak-btn"
-          style={{ marginTop: 10, opacity: loading ? 0.7 : 1 }}
-          disabled={loading}
-          onClick={analyzeImage}
-        >
-          <Sparkles size={18} /> {loading ? 'AI जाँच रहा है...' : 'AI से फोटो पहचानें'}
-        </button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+          <button
+            type="button"
+            className="speak-btn"
+            style={{ marginTop: 0, opacity: busy ? 0.7 : 1, background: 'linear-gradient(135deg, #0ea5e9, #6366f1)' }}
+            disabled={busy}
+            onClick={mapMotherboardSections}
+          >
+            <Crosshair size={18} /> {mappingLoading ? 'AI सेक्शन मार्क कर रहा है...' : 'सेक्शन मार्क करके दिखाएँ (AI मैपिंग)'}
+          </button>
+
+          <button
+            type="button"
+            className="speak-btn"
+            style={{ marginTop: 0, opacity: busy ? 0.7 : 1 }}
+            disabled={busy}
+            onClick={analyzeImage}
+          >
+            <Sparkles size={18} /> {loading ? 'AI जाँच रहा है...' : 'AI से फोटो पहचानें'}
+          </button>
+        </div>
 
         {error && (
           <div className="detail-block" style={{ marginTop: 12, marginBottom: 0, borderColor: 'rgba(248,113,113,0.45)' }}>
@@ -233,6 +414,68 @@ export default function AiScanner({ onSpeak }) {
               <AlertCircle size={14} /> ध्यान दें
             </div>
             <div className="detail-text">{error}</div>
+          </div>
+        )}
+
+        {sections.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <div className="detail-label" style={{ color: '#38bdf8', marginBottom: 6 }}>
+              मार्क किए गए सेक्शन ({sections.length}) — टैप करके सुनें:
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {sections.map((sec, idx) => {
+                const color = BOX_COLORS[idx % BOX_COLORS.length]
+                const isActive = selectedIdx === idx
+                return (
+                  <button
+                    key={`legend-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedIdx(idx)
+                      onSpeak(`${sec.name}. ${sec.note}`)
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      background: isActive ? 'rgba(56,189,248,0.14)' : 'rgba(15,23,42,0.7)',
+                      border: `1px solid ${isActive ? color : 'rgba(148,163,184,0.22)'}`,
+                      borderRadius: 10,
+                      padding: '8px 10px',
+                      color: '#e2e8f0',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                      <span
+                        style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: 99,
+                          background: color,
+                          color: '#020617',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          flexShrink: 0
+                        }}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span>{sec.name}</span>
+                    </div>
+                    {sec.note && (
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4, paddingLeft: 28, lineHeight: 1.45 }}>
+                        {sec.note}
+                      </div>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            <div style={{ fontSize: 11, color: '#64748b', marginTop: 8 }}>
+              नोट: AI द्वारा मार्क किए गए बॉक्स अनुमानित होते हैं — काम करने से पहले असली बोर्ड पर कन्फ़र्म कर लें।
+            </div>
           </div>
         )}
 
