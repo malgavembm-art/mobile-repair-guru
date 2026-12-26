@@ -73,10 +73,13 @@ export default function AiScanner({ onSpeak }) {
     setError('')
     setResult('')
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim()
+        },
         body: JSON.stringify({
           contents: [
             {
@@ -128,7 +131,7 @@ export default function AiScanner({ onSpeak }) {
               setApiKey(e.target.value)
               setKeySaved(false)
             }}
-            placeholder="AIza... वाली API Key डालें"
+            placeholder="AQ... या AIza... वाली API Key डालें"
           />
           {keySaved ? (
             <button type="button" className="close-btn" onClick={clearKey} title="Key हटाएँ">
