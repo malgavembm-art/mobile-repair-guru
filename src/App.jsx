@@ -49,8 +49,50 @@ function hasAny(text, words) {
   return words.some((w) => text.includes(w))
 }
 
-function answerRepairQuestion(query) {
+const API_KEY_STORAGE = 'mrg_gemini_api_key_v1'
+
+async function askGeminiText(query) {
+  let apiKey = ''
+  try {
+    apiKey = (localStorage.getItem(API_KEY_STORAGE) || '').trim()
+  } catch {}
+  if (!apiKey) return null
+
+  const res = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                text: `आप एक अनुभवी मोबाइल रिपेयरिंग टेक्नीशियन हैं। इस सवाल का छोटा, साफ़ और व्यावहारिक जवाब आसान हिंदी में (अधिकतम 4-5 पॉइंट्स में) दें। अगर वॉइस से शब्द थोड़ा गलत लिखा हो तो सही मतलब समझकर जवाब दें।\n\nसवाल: ${query}`
+              }
+            ]
+          }
+        ]
+      })
+    }
+  )
+  if (!res.ok) return null
+  const data = await res.json()
+  return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null
+}
+
+function getOfflineRepairAnswer(query) {
   const q = query.toLowerCase().trim()
+
+  const isCpu = hasAny(q, ['cpu', 'सीपीयू', 'सिपियु', 'सी पी यू', 'प्रोसेसर', 'processor', 'soc', 'एसओसी'])
+  const isHeat = hasAny(q, ['गर्म', 'गरम', 'गर्मी', 'गरमी', 'हीट', 'हिट', 'heat', 'hot', 'ओवरहीट', 'ओवर हीट', 'overheat', 'शॉर्ट', 'short', 'तप'])
+
+  if (isCpu && isHeat) {
+    return 'CPU गर्म होने (Overheating) का समाधान: 1) सबसे पहले बैटरी कनेक्टर पर हाफ या फुल शॉर्टिंग चेक करें। 2) DC पावर सप्लाई से 4.0V लगाकर एम्पियर रीडिंग देखें — स्टैंडबाई में हाई करंट हो तो CPU के पास की पावर लाइन का कोई कैपेसिटर शॉर्ट हो सकता है; रोज़िन स्मोक से पता करें। 3) थर्मल पेस्ट और हीट शील्ड सही से लगाएँ। 4) बिना शॉर्टिंग के CPU गर्म हो तो सॉफ्टवेयर फ्लैश करें; फिर भी ठीक न हो तो CPU रीबॉलिंग चेक करें।'
+  }
 
   // 1. Specific fault & symptom matching FIRST (so problems never get misrouted to single-letter codes)
   if (
@@ -69,7 +111,7 @@ function answerRepairQuestion(query) {
     return 'पानी में गिरे फोन के लिए: सबसे पहले फोन चालू या चार्ज न करें और तुरंत बैटरी अलग करें। पूरे मदरबोर्ड को 99% IPA और सॉफ्ट ब्रश से साफ़ करें। कनेक्टर के नीचे जंग (Corrosion) हटाएँ और पूरी तरह सुखाकर शॉर्टिंग चेक करने के बाद ही पावर दें।'
   }
 
-  if (hasAny(q, ['गर्म', 'हीट', 'heat', 'hot', 'ओवरहीट', 'overheat', 'शॉर्ट', 'short'])) {
+  if (isHeat) {
     return 'मोबाइल गर्म होने या शॉर्टिंग पर: पहले देखें कि फोन चार्जिंग पर गर्म होता है या बिना चार्जिंग। बैटरी कनेक्टर पर हाफ/फुल शॉर्टिंग चेक करें। मदरबोर्ड पर रोज़िन स्मोक लगाकर देखें कि कौन-सा कैपेसिटर या IC सबसे पहले गर्म होती है — वही पार्ट अक्सर शॉर्ट होता है।'
   }
 
@@ -116,8 +158,11 @@ function answerRepairQuestion(query) {
     return `${matchedComp.name}: ${matchedComp.function} यह कैसे काम करता है: ${matchedComp.howItWorks} टेस्टिंग: ${matchedComp.testing}`
   }
 
-  // 3. Friendly fallback listing exact things it can help with
-  return `आपने पूछा: "${query}". मैं आपकी चार्जिंग (जैसे बंद-चालू होना या फेक चार्जिंग), डेड फोन, पानी लगना, गर्म होना, डिस्प्ले/बैकलाइट, टच, माइक/स्पीकर, कैमरा, नेटवर्क, या किसी भी कंपोनेंट (जैसे रजिस्टर, कैपेसिटर, कॉइल, डायोड, फ्यूज, PMIC, CPU) के बारे में मदद कर सकता हूँ।`
+  return null
+}
+
+function getFallbackReply(query) {
+  return `आवाज़ से सवाल साफ़ समझ नहीं आया: "${query}". कृपया माइक के पास धीरे और साफ़ बोलें, या नीचे लिखकर पूछें (जैसे: "CPU गर्म हो रहा है")।`
 }
 
 function calcSmdCode(code) {
@@ -184,14 +229,45 @@ export default function App() {
     })
   }
 
+  const processVoiceQuestion = async (rawQuery) => {
+    const clean = (rawQuery || '').trim()
+    if (!clean) return
+    setVoiceInput(clean)
+    setTab('voice')
+
+    const offlineReply = getOfflineRepairAnswer(clean)
+    if (offlineReply) {
+      setVoiceReply(offlineReply)
+      speakHindi(offlineReply)
+      return
+    }
+
+    let hasKey = false
+    try {
+      hasKey = Boolean((localStorage.getItem(API_KEY_STORAGE) || '').trim())
+    } catch {}
+
+    if (hasKey) {
+      setVoiceReply('AI से सही जवाब खोज रहा हूँ...')
+      try {
+        const aiReply = await askGeminiText(clean)
+        if (aiReply) {
+          setVoiceReply(aiReply)
+          speakHindi(aiReply.slice(0, 500))
+          return
+        }
+      } catch {}
+    }
+
+    const fallback = getFallbackReply(clean)
+    setVoiceReply(fallback)
+    speakHindi(fallback)
+  }
+
   useEffect(() => {
     window.onAndroidVoiceResult = (transcript) => {
       setVoiceListening(false)
-      setVoiceInput(transcript)
-      const reply = answerRepairQuestion(transcript)
-      setVoiceReply(reply)
-      setTab('voice')
-      speakHindi(reply)
+      processVoiceQuestion(transcript)
     }
     window.onAndroidVoiceError = (msg) => {
       setVoiceListening(false)
@@ -250,11 +326,7 @@ export default function App() {
     }
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript
-      setVoiceInput(transcript)
-      const reply = answerRepairQuestion(transcript)
-      setVoiceReply(reply)
-      setTab('voice')
-      speakHindi(reply)
+      processVoiceQuestion(transcript)
     }
     recognition.start()
   }
@@ -262,9 +334,7 @@ export default function App() {
   const handleAskText = (e) => {
     e.preventDefault()
     if (!voiceInput.trim()) return
-    const reply = answerRepairQuestion(voiceInput)
-    setVoiceReply(reply)
-    speakHindi(reply)
+    processVoiceQuestion(voiceInput)
   }
 
   const flow = CIRCUIT_FLOWS[activeFlow]
@@ -704,6 +774,7 @@ export default function App() {
             <div className="section-title">त्वरित सवाल (टैप करके सुनें)</div>
             <div className="card-grid">
               {[
+                'CPU गर्म हो रहा है',
                 'डेड फोन कैसे चेक करें?',
                 'चार्जिंग नहीं हो रही',
                 'डिस्प्ले बैकलाइट प्रॉब्लम',
@@ -712,12 +783,7 @@ export default function App() {
                 <button
                   key={q}
                   className="module-card"
-                  onClick={() => {
-                    setVoiceInput(q)
-                    const reply = answerRepairQuestion(q)
-                    setVoiceReply(reply)
-                    speakHindi(reply)
-                  }}
+                  onClick={() => processVoiceQuestion(q)}
                 >
                   <Volume2 size={18} color="#38bdf8" />
                   <h3 style={{ fontSize: 13 }}>{q}</h3>
