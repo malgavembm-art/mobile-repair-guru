@@ -2,6 +2,45 @@ import React, { useState } from 'react'
 import { Camera, KeyRound, Volume2, Sparkles, AlertCircle, Trash2 } from 'lucide-react'
 
 const API_KEY_STORAGE = 'mrg_gemini_api_key_v1'
+const MAX_IMAGE_DIM = 1280
+const JPEG_QUALITY = 0.82
+
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('फोटो पढ़ने में दिक्कत आई। कृपया दोबारा कोशिश करें।'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('यह इमेज फ़ाइल नहीं खुल सकी। कृपया दूसरी फोटो चुनें।'))
+      img.onload = () => {
+        let { width, height } = img
+        if (width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
+          if (width >= height) {
+            height = Math.round((height * MAX_IMAGE_DIM) / width)
+            width = MAX_IMAGE_DIM
+          } else {
+            width = Math.round((width * MAX_IMAGE_DIM) / height)
+            height = MAX_IMAGE_DIM
+          }
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          reject(new Error('इमेज कंप्रेस करने में दिक्कत आई।'))
+          return
+        }
+        ctx.drawImage(img, 0, 0, width, height)
+        const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY)
+        const base64 = dataUrl.split(',')[1] || ''
+        resolve({ dataUrl, base64, mimeType: 'image/jpeg' })
+      }
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  })
+}
 
 export default function AiScanner({ onSpeak }) {
   const [apiKey, setApiKey] = useState(() => {
@@ -44,20 +83,21 @@ export default function AiScanner({ onSpeak }) {
     setKeySaved(false)
   }
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
-    setImageMime(file.type || 'image/jpeg')
     setResult('')
     setError('')
-    const reader = new FileReader()
-    reader.onload = () => {
-      const dataUrl = reader.result
+    try {
+      const { dataUrl, base64, mimeType } = await compressImage(file)
+      setImageMime(mimeType)
       setImagePreview(dataUrl)
-      const base64 = typeof dataUrl === 'string' ? dataUrl.split(',')[1] : ''
       setImageBase64(base64)
+    } catch (err) {
+      setImagePreview(null)
+      setImageBase64(null)
+      setError(err?.message || 'फोटो प्रोसेस करने में दिक्कत आई। कृपया दोबारा कोशिश करें।')
     }
-    reader.readAsDataURL(file)
   }
 
   const analyzeImage = async () => {
@@ -131,7 +171,7 @@ export default function AiScanner({ onSpeak }) {
               setApiKey(e.target.value)
               setKeySaved(false)
             }}
-            placeholder="AQ... या AIza... वाली API Key डालें"
+            placeholder="AQ... वाली API Key डालें"
           />
           {keySaved ? (
             <button type="button" className="close-btn" onClick={clearKey} title="Key हटाएँ">
