@@ -22,6 +22,7 @@ import {
   CIRCUIT_FLOWS,
   FAULT_SOLUTIONS
 } from './data/componentsData'
+import ComponentVisual from './components/ComponentVisual'
 
 function speakHindi(text) {
   if (typeof window === 'undefined') return
@@ -332,11 +333,11 @@ export default function App() {
                   className="comp-card"
                   onClick={() => setSelectedComp(comp)}
                 >
-                  <div className="comp-code-badge">{comp.code}</div>
+                  <ComponentVisual id={comp.id} code={comp.code} size="thumb" />
                   <div className="comp-info">
                     <div className="comp-name">{comp.name}</div>
                     <div className="comp-cat">
-                      {comp.level} • {comp.category}
+                      कोड: {comp.code} • {comp.level}
                     </div>
                     <div className="comp-short">{comp.shortDesc}</div>
                   </div>
@@ -599,6 +600,10 @@ export default function App() {
               </button>
             </div>
 
+            <div style={{ marginBottom: 14 }}>
+              <ComponentVisual id={selectedComp.id} code={selectedComp.code} size="large" />
+            </div>
+
             <div className="detail-block">
               <div className="detail-label">पहचान (Identification)</div>
               <div className="detail-text">{selectedComp.identification}</div>
@@ -606,6 +611,10 @@ export default function App() {
             <div className="detail-block">
               <div className="detail-label">काम (Function)</div>
               <div className="detail-text">{selectedComp.function}</div>
+            </div>
+            <div className="detail-block" style={{ borderColor: 'rgba(52, 211, 153, 0.38)' }}>
+              <div className="detail-label" style={{ color: '#34d399' }}>यह कैसे काम करता है? (How It Works)</div>
+              <div className="detail-text">{selectedComp.howItWorks}</div>
             </div>
             <div className="detail-block">
               <div className="detail-label">मल्टीमीटर टेस्टिंग</div>
@@ -624,7 +633,7 @@ export default function App() {
               className="speak-btn"
               onClick={() =>
                 speakHindi(
-                  `${selectedComp.name}. पहचान: ${selectedComp.identification}. काम: ${selectedComp.function}. टेस्टिंग: ${selectedComp.testing}. लक्षण: ${selectedComp.symptoms}.`
+                  `${selectedComp.name}. पहचान: ${selectedComp.identification}. काम: ${selectedComp.function}. यह कैसे काम करता है: ${selectedComp.howItWorks}. टेस्टिंग: ${selectedComp.testing}. लक्षण: ${selectedComp.symptoms}.`
                 )
               }
             >
