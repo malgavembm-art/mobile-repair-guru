@@ -30,6 +30,7 @@ import ComponentVisual from './components/ComponentVisual'
 import { JobCardTracker, HeatGuideSection, RepairQuiz } from './components/ShopAndQuiz'
 import PinoutsAndBrands from './components/PinoutsAndBrands'
 import AiScanner from './components/AiScanner'
+import SolderingGuide from './components/SolderingGuide'
 
 function cleanTextForSpeech(text) {
   if (!text) return ''
@@ -669,11 +670,13 @@ export default function App() {
           <>
             <div className="pills-row">
               <button className={`pill ${toolSubTab === 'calc' ? 'active' : ''}`} onClick={() => setToolSubTab('calc')}>कैलकुलेटर व फॉल्ट</button>
+              <button className={`pill ${toolSubTab === 'solder' ? 'active' : ''}`} onClick={() => setToolSubTab('solder')}>सोल्डरिंग गाइड</button>
               <button className={`pill ${toolSubTab === 'heat' ? 'active' : ''}`} onClick={() => setToolSubTab('heat')}>हीट गाइड</button>
               <button className={`pill ${toolSubTab === 'jobs' ? 'active' : ''}`} onClick={() => setToolSubTab('jobs')}>जॉब कार्ड</button>
               <button className={`pill ${toolSubTab === 'quiz' ? 'active' : ''}`} onClick={() => setToolSubTab('quiz')}>क्विज़</button>
             </div>
 
+            {toolSubTab === 'solder' && <SolderingGuide onSpeak={speakHindi} />}
             {toolSubTab === 'jobs' && <JobCardTracker />}
             {toolSubTab === 'heat' && <HeatGuideSection />}
             {toolSubTab === 'quiz' && <RepairQuiz />}
