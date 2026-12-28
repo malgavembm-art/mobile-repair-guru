@@ -751,10 +751,15 @@ export default function App() {
               <button className={`pill ${voiceSubTab === 'ai' ? 'active' : ''}`} onClick={() => setVoiceSubTab('ai')}>
                 AI कैमरा स्कैनर
               </button>
+              <button className={`pill ${voiceSubTab === 'fault' ? 'active' : ''}`} onClick={() => setVoiceSubTab('fault')}>
+                AI फॉल्ट डिटेक्शन
+              </button>
             </div>
 
             {voiceSubTab === 'ai' ? (
-              <AiScanner onSpeak={speakHindi} />
+              <AiScanner onSpeak={speakHindi} initialMode="scan" />
+            ) : voiceSubTab === 'fault' ? (
+              <AiScanner onSpeak={speakHindi} initialMode="fault" />
             ) : (
             <>
             <div className="voice-banner">

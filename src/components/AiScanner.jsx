@@ -1,5 +1,16 @@
-import React, { useState } from 'react'
-import { Camera, KeyRound, Volume2, Sparkles, AlertCircle, Trash2, Crosshair } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import {
+  Camera,
+  KeyRound,
+  Volume2,
+  Sparkles,
+  AlertCircle,
+  Trash2,
+  Crosshair,
+  ShieldAlert,
+  Wrench,
+  CheckCircle2
+} from 'lucide-react'
 
 const API_KEY_STORAGE = 'mrg_gemini_api_key_v1'
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
@@ -17,6 +28,17 @@ const BOX_COLORS = [
   '#f87171',
   '#a3e635',
   '#e879f9'
+]
+
+const SYMPTOM_CHIPS = [
+  'डेड / चालू नहीं हो रहा',
+  'चार्जिंग नहीं हो रही',
+  'फोन बहुत गर्म हो रहा है',
+  'डिस्प्ले काली / बैकलाइट नहीं',
+  'लोगो पर हैंग / रीस्टार्ट',
+  'पानी में गिरा है',
+  'नो सर्विस / नेटवर्क नहीं',
+  'माइक / स्पीकर बंद'
 ]
 
 function stripMarkdown(text) {
@@ -61,7 +83,8 @@ function compressImage(file) {
   })
 }
 
-export default function AiScanner({ onSpeak }) {
+export default function AiScanner({ onSpeak, initialMode = 'scan' }) {
+  const [mode, setMode] = useState(initialMode)
   const [apiKey, setApiKey] = useState(() => {
     try {
       return localStorage.getItem(API_KEY_STORAGE) || ''
@@ -80,12 +103,21 @@ export default function AiScanner({ onSpeak }) {
   const [imageBase64, setImageBase64] = useState(null)
   const [imageMime, setImageMime] = useState('image/jpeg')
   const [prompt, setPrompt] = useState('इस मोबाइल मदरबोर्ड / कंपोनेंट की पहचान करें और संभावित फॉल्ट व टेस्टिंग तरीका आसान हिंदी में बताएँ।')
+  const [phoneModel, setPhoneModel] = useState('')
+  const [symptomText, setSymptomText] = useState('')
+  const [dcAmpere, setDcAmpere] = useState('')
   const [loading, setLoading] = useState(false)
   const [mappingLoading, setMappingLoading] = useState(false)
+  const [faultLoading, setFaultLoading] = useState(false)
   const [result, setResult] = useState('')
   const [sections, setSections] = useState([])
   const [selectedIdx, setSelectedIdx] = useState(null)
+  const [faultReport, setFaultReport] = useState(null)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    setMode(initialMode)
+  }, [initialMode])
 
   const saveKey = () => {
     const clean = apiKey.trim()
@@ -111,6 +143,7 @@ export default function AiScanner({ onSpeak }) {
     setResult('')
     setSections([])
     setSelectedIdx(null)
+    setFaultReport(null)
     setError('')
     try {
       const { dataUrl, base64, mimeType } = await compressImage(file)
@@ -124,11 +157,16 @@ export default function AiScanner({ onSpeak }) {
     }
   }
 
-  const validateReady = () => {
+  const ensureKey = () => {
     if (!keySaved || !apiKey.trim()) {
       setError('कृपया पहले ऊपर अपनी Google Gemini API Key डालकर सेव करें।')
       return false
     }
+    return true
+  }
+
+  const validateReady = () => {
+    if (!ensureKey()) return false
     if (!imageBase64) {
       setError('कृपया पहले कैमरे से फोटो खींचें या गैलरी से मदरबोर्ड की तस्वीर चुनें।')
       return false
@@ -255,22 +293,109 @@ Coordinates in box_2d must be integers normalized between 0 and 1000 relative to
     }
   }
 
-  const busy = loading || mappingLoading
+  const detectFaultWithAI = async () => {
+    if (!ensureKey()) return
+    if (!symptomText.trim() && !dcAmpere.trim() && !imageBase64) {
+      setError('कृपया कम से कम लक्षण लिखें/चुनें, DC एम्पियर रीडिंग डालें, या बोर्ड की फोटो अपलोड करें।')
+      return
+    }
+    setFaultLoading(true)
+    setError('')
+    setFaultReport(null)
+    try {
+      const faultPrompt = `You are a senior chip-level mobile repair technician. Perform accurate AI fault detection using the provided details (and motherboard photo if attached).
+Phone model: ${phoneModel.trim() || 'Not specified'}
+Symptoms / problem: ${symptomText.trim() || 'Inspect photo for visible faults, burn marks, corrosion, or missing components'}
+DC power supply ampere reading: ${dcAmpere.trim() || 'Not provided'}
+
+Return ONLY valid JSON with no markdown symbols (*, #, etc.) in this exact structure:
+{
+  "faultTitle": "Short clear fault title in Hindi",
+  "severity": "High or Medium or Low",
+  "summary": "2 lines clear diagnosis explanation in Hindi",
+  "suspectParts": ["Part 1 in Hindi/English", "Part 2", "Part 3"],
+  "checkSteps": ["Step 1 in Hindi", "Step 2 in Hindi", "Step 3 in Hindi", "Step 4 in Hindi"],
+  "solution": "Practical repair fix and quick safety tip in Hindi"
+}`
+
+      const parts = [{ text: faultPrompt }]
+      if (imageBase64) {
+        parts.push({ inline_data: { mime_type: imageMime, data: imageBase64 } })
+      }
+
+      const res = await fetch(GEMINI_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim()
+        },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: 'application/json'
+          }
+        })
+      })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData?.error?.message || `HTTP ${res.status} — API Key या इंटरनेट कनेक्शन जाँचें।`)
+      }
+      const data = await res.json()
+      const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+      const parsed = JSON.parse(rawJson.replace(/```json|```/g, '').trim())
+      const cleanReport = {
+        faultTitle: stripMarkdown(parsed.faultTitle || 'संभावित हार्डवेयर फॉल्ट'),
+        severity: parsed.severity === 'Low' ? 'Low' : parsed.severity === 'Medium' ? 'Medium' : 'High',
+        summary: stripMarkdown(parsed.summary || ''),
+        suspectParts: Array.isArray(parsed.suspectParts) ? parsed.suspectParts.map(stripMarkdown).filter(Boolean) : [],
+        checkSteps: Array.isArray(parsed.checkSteps) ? parsed.checkSteps.map(stripMarkdown).filter(Boolean) : [],
+        solution: stripMarkdown(parsed.solution || '')
+      }
+      setFaultReport(cleanReport)
+      onSpeak(
+        `संभावित खराबी: ${cleanReport.faultTitle}. ${cleanReport.summary}. ${cleanReport.solution}`
+      )
+    } catch (err) {
+      setError(err?.message || 'AI फॉल्ट डिटेक्शन में दिक्कत आई। कृपया इंटरनेट और API Key जाँचकर दोबारा कोशिश करें।')
+    } finally {
+      setFaultLoading(false)
+    }
+  }
+
+  const busy = loading || mappingLoading || faultLoading
+  const sevColor =
+    faultReport?.severity === 'High' ? '#f87171' : faultReport?.severity === 'Medium' ? '#fbbf24' : '#34d399'
+  const sevLabel =
+    faultReport?.severity === 'High' ? 'गंभीर (High)' : faultReport?.severity === 'Medium' ? 'मध्यम (Medium)' : 'कम (Low)'
 
   return (
     <div>
-      <div className="tool-card" style={{ borderColor: 'rgba(167,139,250,0.4)' }}>
-        <div className="section-title" style={{ marginTop: 0 }}>
-          <Sparkles size={16} color="#a78bfa" /> AI कैमरा स्कैनर (वैकल्पिक ऑनलाइन मोड)
-        </div>
-        <p style={{ fontSize: 12.5, color: '#94a3b8', lineHeight: 1.55 }}>
-          कैमरे से मदरबोर्ड या IC की साफ़ फोटो खींचकर पूछें — AI कंपोनेंट पहचानकर हिंदी में बताएगा और पूरे बोर्ड पर सेक्शन मार्क भी करेगा। आपकी API Key सिर्फ़ आपके फोन में सेव रहती है।
-        </p>
+      <div className="pills-row" style={{ marginBottom: 10 }}>
+        <button
+          type="button"
+          className={`pill ${mode === 'scan' ? 'active' : ''}`}
+          onClick={() => {
+            setMode('scan')
+            setError('')
+          }}
+        >
+          फोटो स्कैन व मैपिंग
+        </button>
+        <button
+          type="button"
+          className={`pill ${mode === 'fault' ? 'active' : ''}`}
+          onClick={() => {
+            setMode('fault')
+            setError('')
+          }}
+        >
+          AI फॉल्ट डिटेक्शन
+        </button>
       </div>
 
       <div className="tool-card">
         <div className="detail-label" style={{ color: '#fbbf24' }}>
-          <KeyRound size={13} /> Google Gemini API Key सेटअप
+          <KeyRound size={13} /> Google Gemini Cloud API Key
         </div>
         <div className="input-row">
           <input
@@ -295,14 +420,14 @@ Coordinates in box_2d must be integers normalized between 0 and 1000 relative to
         </div>
         {keySaved && (
           <div style={{ fontSize: 11.5, color: '#34d399', marginTop: 6 }}>
-            ✓ API Key आपके फोन में सुरक्षित सेव है।
+            ✓ API Key आपके फोन में सुरक्षित सेव है (क्लाउड API सीधे HTTPS से जुड़ता है)।
           </div>
         )}
       </div>
 
       <div className="tool-card">
         <label className="speak-btn" style={{ marginTop: 0, cursor: 'pointer' }}>
-          <Camera size={18} /> कैमरे से फोटो खींचें / गैलरी चुनें
+          <Camera size={18} /> {mode === 'fault' ? 'मदरबोर्ड फोटो जोड़ें (वैकल्पिक)' : 'कैमरे से फोटो खींचें / गैलरी चुनें'}
           <input
             type="file"
             accept="image/*"
@@ -328,85 +453,147 @@ Coordinates in box_2d must be integers normalized between 0 and 1000 relative to
               alt="चयनित बोर्ड फोटो"
               style={{ width: '100%', height: 'auto', display: 'block' }}
             />
-            {sections.map((sec, idx) => {
-              const [ymin, xmin, ymax, xmax] = sec.box_2d
-              const color = BOX_COLORS[idx % BOX_COLORS.length]
-              const isActive = selectedIdx === idx
-              return (
-                <button
-                  key={`${sec.name}-${idx}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedIdx(idx)
-                    onSpeak(`${idx + 1}. ${sec.name}. ${sec.note}`)
-                  }}
-                  style={{
-                    position: 'absolute',
-                    top: `${ymin / 10}%`,
-                    left: `${xmin / 10}%`,
-                    width: `${(xmax - xmin) / 10}%`,
-                    height: `${(ymax - ymin) / 10}%`,
-                    border: `${isActive ? 3 : 2}px solid ${color}`,
-                    background: isActive ? `${color}33` : `${color}18`,
-                    borderRadius: 6,
-                    padding: 0,
-                    cursor: 'pointer',
-                    boxShadow: isActive ? `0 0 12px ${color}` : 'none'
-                  }}
-                  title={sec.name}
-                >
-                  <span
+            {mode === 'scan' &&
+              sections.map((sec, idx) => {
+                const [ymin, xmin, ymax, xmax] = sec.box_2d
+                const color = BOX_COLORS[idx % BOX_COLORS.length]
+                const isActive = selectedIdx === idx
+                return (
+                  <button
+                    key={`${sec.name}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedIdx(idx)
+                      onSpeak(`${idx + 1}. ${sec.name}. ${sec.note}`)
+                    }}
                     style={{
                       position: 'absolute',
-                      top: -10,
-                      left: -2,
-                      background: color,
-                      color: '#020617',
-                      fontSize: 10,
-                      fontWeight: 800,
-                      padding: '1px 5px',
-                      borderRadius: 99,
-                      lineHeight: 1.3
+                      top: `${ymin / 10}%`,
+                      left: `${xmin / 10}%`,
+                      width: `${(xmax - xmin) / 10}%`,
+                      height: `${(ymax - ymin) / 10}%`,
+                      border: `${isActive ? 3 : 2}px solid ${color}`,
+                      background: isActive ? `${color}33` : `${color}18`,
+                      borderRadius: 6,
+                      padding: 0,
+                      cursor: 'pointer',
+                      boxShadow: isActive ? `0 0 12px ${color}` : 'none'
                     }}
+                    title={sec.name}
                   >
-                    {idx + 1}
-                  </span>
-                </button>
-              )
-            })}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: -10,
+                        left: -2,
+                        background: color,
+                        color: '#020617',
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: '1px 5px',
+                        borderRadius: 99,
+                        lineHeight: 1.3
+                      }}
+                    >
+                      {idx + 1}
+                    </span>
+                  </button>
+                )
+              })}
           </div>
         )}
 
-        <textarea
-          className="input-field"
-          rows={2}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          style={{ width: '100%', marginTop: 12, resize: 'vertical' }}
-          placeholder="फोटो के बारे में क्या जानना चाहते हैं?"
-        />
+        {mode === 'scan' ? (
+          <>
+            <textarea
+              className="input-field"
+              rows={2}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              style={{ width: '100%', marginTop: 12, resize: 'vertical' }}
+              placeholder="फोटो के बारे में क्या जानना चाहते हैं?"
+            />
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-          <button
-            type="button"
-            className="speak-btn"
-            style={{ marginTop: 0, opacity: busy ? 0.7 : 1, background: 'linear-gradient(135deg, #0ea5e9, #6366f1)' }}
-            disabled={busy}
-            onClick={mapMotherboardSections}
-          >
-            <Crosshair size={18} /> {mappingLoading ? 'AI सेक्शन मार्क कर रहा है...' : 'सेक्शन मार्क करके दिखाएँ (AI मैपिंग)'}
-          </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+              <button
+                type="button"
+                className="speak-btn"
+                style={{ marginTop: 0, opacity: busy ? 0.7 : 1, background: 'linear-gradient(135deg, #0ea5e9, #6366f1)' }}
+                disabled={busy}
+                onClick={mapMotherboardSections}
+              >
+                <Crosshair size={18} /> {mappingLoading ? 'AI सेक्शन मार्क कर रहा है...' : 'सेक्शन मार्क करके दिखाएँ (AI मैपिंग)'}
+              </button>
 
-          <button
-            type="button"
-            className="speak-btn"
-            style={{ marginTop: 0, opacity: busy ? 0.7 : 1 }}
-            disabled={busy}
-            onClick={analyzeImage}
-          >
-            <Sparkles size={18} /> {loading ? 'AI जाँच रहा है...' : 'AI से फोटो पहचानें'}
-          </button>
-        </div>
+              <button
+                type="button"
+                className="speak-btn"
+                style={{ marginTop: 0, opacity: busy ? 0.7 : 1 }}
+                disabled={busy}
+                onClick={analyzeImage}
+              >
+                <Sparkles size={18} /> {loading ? 'AI जाँच रहा है...' : 'AI से फोटो पहचानें'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div style={{ marginTop: 12 }}>
+            <div className="detail-label" style={{ color: '#38bdf8', marginBottom: 6 }}>
+              <ShieldAlert size={14} /> AI फॉल्ट डिटेक्शन — लक्षण और रीडिंग भरें
+            </div>
+            <div className="input-row">
+              <input
+                className="input-field"
+                value={phoneModel}
+                onChange={(e) => setPhoneModel(e.target.value)}
+                placeholder="फोन मॉडल (जैसे Redmi Note 12)"
+              />
+              <input
+                className="input-field"
+                value={dcAmpere}
+                onChange={(e) => setDcAmpere(e.target.value)}
+                placeholder="DC रीडिंग (जैसे 0.15A)"
+                style={{ maxWidth: 150 }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {SYMPTOM_CHIPS.map((chip) => {
+                const selected = symptomText === chip
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    className={`pill ${selected ? 'active' : ''}`}
+                    style={{ fontSize: 11.5, padding: '5px 10px' }}
+                    onClick={() => setSymptomText(chip)}
+                  >
+                    {chip}
+                  </button>
+                )
+              })}
+            </div>
+
+            <textarea
+              className="input-field"
+              rows={2}
+              value={symptomText}
+              onChange={(e) => setSymptomText(e.target.value)}
+              style={{ width: '100%', marginTop: 10, resize: 'vertical' }}
+              placeholder="लक्षण या फॉल्ट लिखें (जैसे: चार्ज पर गर्म होता है और बैटरी नहीं बढ़ती)"
+            />
+
+            <button
+              type="button"
+              className="speak-btn"
+              style={{ marginTop: 10, opacity: busy ? 0.7 : 1, background: 'linear-gradient(135deg, #f97316, #ef4444)' }}
+              disabled={busy}
+              onClick={detectFaultWithAI}
+            >
+              <ShieldAlert size={18} /> {faultLoading ? 'AI फॉल्ट जाँच रहा है...' : 'AI से फॉल्ट पता लगाएँ'}
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="detail-block" style={{ marginTop: 12, marginBottom: 0, borderColor: 'rgba(248,113,113,0.45)' }}>
@@ -417,7 +604,105 @@ Coordinates in box_2d must be integers normalized between 0 and 1000 relative to
           </div>
         )}
 
-        {sections.length > 0 && (
+        {mode === 'fault' && faultReport && (
+          <div className="detail-block" style={{ marginTop: 12, marginBottom: 0, borderColor: `${sevColor}66` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <div style={{ fontWeight: 800, fontSize: 14.5, color: '#f8fafc' }}>{faultReport.faultTitle}</div>
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: '#020617',
+                  background: sevColor,
+                  padding: '2px 8px',
+                  borderRadius: 99,
+                  flexShrink: 0
+                }}
+              >
+                {sevLabel}
+              </span>
+            </div>
+
+            {faultReport.summary && (
+              <div className="detail-text" style={{ marginBottom: 10 }}>
+                {faultReport.summary}
+              </div>
+            )}
+
+            {faultReport.suspectParts.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <div className="detail-label" style={{ color: '#fbbf24', marginBottom: 4 }}>
+                  <Wrench size={13} /> संभावित खराब पार्ट्स:
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {faultReport.suspectParts.map((part, i) => (
+                    <span
+                      key={i}
+                      style={{
+                        fontSize: 12,
+                        color: '#fde68a',
+                        background: 'rgba(251,191,36,0.12)',
+                        border: '1px solid rgba(251,191,36,0.35)',
+                        borderRadius: 8,
+                        padding: '3px 8px'
+                      }}
+                    >
+                      {part}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {faultReport.checkSteps.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <div className="detail-label" style={{ color: '#38bdf8', marginBottom: 4 }}>
+                  <CheckCircle2 size={13} /> जाँच के स्टेप:
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {faultReport.checkSteps.map((st, i) => (
+                    <div key={i} style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.45 }}>
+                      <strong>{i + 1})</strong> {st}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {faultReport.solution && (
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: '#a7f3d0',
+                  background: 'rgba(52,211,153,0.09)',
+                  border: '1px solid rgba(52,211,153,0.3)',
+                  borderRadius: 10,
+                  padding: '8px 10px',
+                  lineHeight: 1.5
+                }}
+              >
+                <strong>समाधान:</strong> {faultReport.solution}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="speak-btn"
+              style={{ marginTop: 10 }}
+              onClick={() =>
+                onSpeak(
+                  `${faultReport.faultTitle}. ${faultReport.summary}. ` +
+                    faultReport.checkSteps.map((s, i) => `स्टेप ${i + 1}: ${s}`).join('. ') +
+                    `. समाधान: ${faultReport.solution}`
+                )
+              }
+            >
+              <Volume2 size={18} /> पूरी रिपोर्ट बोलकर सुनें
+            </button>
+          </div>
+        )}
+
+        {mode === 'scan' && sections.length > 0 && (
           <div style={{ marginTop: 12 }}>
             <div className="detail-label" style={{ color: '#38bdf8', marginBottom: 6 }}>
               मार्क किए गए सेक्शन ({sections.length}) — टैप करके सुनें:
@@ -479,7 +764,7 @@ Coordinates in box_2d must be integers normalized between 0 and 1000 relative to
           </div>
         )}
 
-        {result && (
+        {mode === 'scan' && result && (
           <div className="detail-block" style={{ marginTop: 12, marginBottom: 0, borderColor: 'rgba(52,211,153,0.45)' }}>
             <div className="detail-label" style={{ color: '#34d399' }}>AI जवाब</div>
             <div className="detail-text" style={{ whiteSpace: 'pre-wrap' }}>{result}</div>
